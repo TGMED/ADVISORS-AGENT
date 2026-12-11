@@ -22,7 +22,7 @@ jobs:
           key: ${{ secrets.PRODUCTION_SSH_PRIVATE_KEY }}
           script: |
             set -e
-            cd /var/www/html/AdvisorsAgent
+            cd /var/www/agent.advisors.academy
             php artisan down
             git pull origin main
             composer install --no-dev --optimize-autoloader --no-interaction
