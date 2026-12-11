@@ -6,6 +6,14 @@
                 <p class="text-muted-foreground">Manage and track all student applications</p>
             </div>
 
+            <div v-if="downloadError" role="alert"
+                 class="p-4 bg-red-500/10 border border-red-500/20 rounded-lg text-red-500 text-sm mb-6 flex items-start justify-between gap-3">
+                <span class="break-words">{{ downloadError }}</span>
+                <button type="button" @click="downloadError = null" aria-label="Dismiss message" class="rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500">
+                    <svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" d="M6 18L18 6M6 6l12 12"/></svg>
+                </button>
+            </div>
+
             <div v-if="loading" class="flex items-center justify-center py-12">
                 <div class="flex flex-col items-center gap-4">
                     <div class="animate-spin rounded-full h-12 w-12 border-b-2 border-primary"></div>
@@ -124,6 +132,15 @@
                                               d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/>
                                     </svg>
                                 </router-link>
+                                <button type="button" @click="downloadDocuments(application)"
+                                        :disabled="downloadingId === application.id"
+                                        class="p-2 text-primary hover:bg-muted rounded-lg disabled:opacity-50"
+                                        :title="downloadingId === application.id ? 'Preparing zip…' : 'Download all documents (.zip)'"
+                                        :aria-label="`Download all documents for ${application.studentName}`">
+                                    <svg class="w-5 h-5" :class="{'animate-pulse': downloadingId === application.id}" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/>
+                                    </svg>
+                                </button>
                                 <router-link
                                     v-if="isCounselor"
                                     :to="`/applications/${application.id}/edit`"
@@ -253,6 +270,16 @@
                                         </svg>
                                     </router-link>
 
+                                    <button type="button" @click="downloadDocuments(application)"
+                                            :disabled="downloadingId === application.id"
+                                            class="text-primary hover:underline flex items-center gap-1 disabled:opacity-50"
+                                            :title="downloadingId === application.id ? 'Preparing zip…' : 'Download all documents (.zip)'"
+                                            :aria-label="`Download all documents for ${application.studentName}`">
+                                        <svg class="w-4 h-4" :class="{'animate-pulse': downloadingId === application.id}" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/>
+                                        </svg>
+                                    </button>
+
                                     <router-link
                                         v-if="isCounselor"
                                         :to="`/applications/${application.id}/edit`"
@@ -335,9 +362,27 @@
 <script setup>
 import {ref, computed, onMounted, watch} from 'vue';
 import {useAuth} from "../composables/useAuth.js";
-import {applicationsAPI, dashboardAPI} from "../services/api.js";
+import {applicationsAPI, dashboardAPI, documentsAPI} from "../services/api.js";
+import {fileNameFromResponse, saveBlob} from "../utils/documents.js";
+import {blobErrorMessage} from "../components/documents/blobErrorMessage.js";
 
 const {isCounselor} = useAuth();
+const downloadingId = ref(null);
+const downloadError = ref(null);
+
+// Every document of one application, as one zip named after the student
+const downloadDocuments = async (application) => {
+    downloadingId.value = application.id;
+    downloadError.value = null;
+    try {
+        const response = await documentsAPI.downloadAll(application.id);
+        saveBlob(response.data, fileNameFromResponse(response, `Application_${application.id}_Documents.zip`));
+    } catch (err) {
+        downloadError.value = `${application.studentName}: ${await blobErrorMessage(err, 'Could not download the documents')}`;
+    } finally {
+        downloadingId.value = null;
+    }
+};
 const loading = ref(true);
 const error = ref(null);
 const applications = ref([]);

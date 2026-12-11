@@ -24,12 +24,22 @@ class UserFactory extends Factory
     public function definition(): array
     {
         return [
-            'name' => fake()->name(),
+            'first_name' => fake()->firstName(),
+            'last_name' => fake()->lastName(),
             'email' => fake()->unique()->safeEmail(),
+            'phone' => (string)fake()->unique()->numerify('080########'),
+            'role_name' => 'agent',
+            'is_terms_and_condition_accepted' => true,
+            'is_active' => true,
             'email_verified_at' => now(),
             'password' => static::$password ??= Hash::make('password'),
             'remember_token' => Str::random(10),
         ];
+    }
+
+    public function counselor(): static
+    {
+        return $this->state(fn(array $attributes) => ['role_name' => 'counselor']);
     }
 
     /**

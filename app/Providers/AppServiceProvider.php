@@ -13,7 +13,8 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        //
+        // One checklist per request: loaded lazily, never stale across queue jobs or Octane requests
+        $this->app->scoped(\App\Services\DocumentChecklist::class);
     }
 
     /**

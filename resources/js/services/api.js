@@ -17,7 +17,10 @@ api.interceptors.request.use((config) => {
 },)
 
 api.interceptors.response.use((response) => response, (error) => {
-    if (error.response?.status === 401) {
+    // A 401 from login/register/OTP means bad credentials, not an expired session:
+    // let the page show the error instead of reloading /login and wiping it.
+    const isAuthRequest = error.config?.url?.startsWith("/auth/")
+    if (error.response?.status === 401 && !isAuthRequest) {
         localStorage.removeItem("auth_token")
         localStorage.removeItem("user")
         window.location.href = "/login"
@@ -27,7 +30,7 @@ api.interceptors.response.use((response) => response, (error) => {
 
 /**
  * Turn an Axios error into a list of human-readable messages.
- * fileNames maps "application_documents.N" validation keys back to the attached file name.
+ * fileNames maps "documents.N.*" / "application_documents.N" validation keys back to the attached file name.
  */
 export const getApiErrorMessages = (err, {fallback = 'Request failed', fileNames = []} = {}) => {
     const response = err?.response
@@ -47,8 +50,9 @@ export const getApiErrorMessages = (err, {fallback = 'Request failed', fileNames
 
     if (response.status === 422 && data?.errors) {
         return Object.entries(data.errors).flatMap(([field, messages]) => {
-            const match = field.match(/^application_documents\.(\d+)$/)
-            const prefix = match ? `${fileNames[Number(match[1])] || `File ${Number(match[1]) + 1}`}: ` : ''
+            const match = field.match(/^(?:application_documents\.(\d+)|documents\.(\d+)\.\w+)$/)
+            const index = match ? Number(match[1] ?? match[2]) : null
+            const prefix = match ? `${fileNames[index] || `File ${index + 1}`}: ` : ''
             return messages.map(message => prefix + message)
         })
     }
@@ -60,6 +64,15 @@ export const getApiErrorMessages = (err, {fallback = 'Request failed', fileNames
     }
 
     return [serverMessage || `${fallback} (status ${response.status})`]
+}
+
+/** Append [{file, type, label}] as documents[i][file|type|label], the shape the API validates. */
+const appendDocuments = (formData, documents = []) => {
+    documents.forEach(({file, type, label}, index) => {
+        formData.append(`documents[${index}][file]`, file)
+        formData.append(`documents[${index}][type]`, type)
+        if (label) formData.append(`documents[${index}][label]`, label)
+    })
 }
 
 const isCounselor = () => {
@@ -109,26 +122,18 @@ export const applicationsAPI = {
     create: (data) => {
         const formData = new FormData()
 
-        // Add all form fields except files
         Object.keys(data).forEach((key) => {
-            if (key !== "application_documents") {
-                if (Array.isArray(data[key])) {
-                    1
-                    data[key].forEach((item, index) => {
-                        formData.append(`${key}[${index}]`, item)
-                    })
-                } else {
-                    formData.append(key, data[key])
-                }
+            if (key === "documents") return
+            if (Array.isArray(data[key])) {
+                data[key].forEach((item, index) => {
+                    formData.append(`${key}[${index}]`, item)
+                })
+            } else {
+                formData.append(key, data[key])
             }
         })
 
-        // Add files with proper array syntax for Laravel
-        if (data.application_documents && data.application_documents.length > 0) {
-            data.application_documents.forEach((file, index) => {
-                formData.append(`application_documents[${index}]`, file)
-            })
-        }
+        appendDocuments(formData, data.documents)
 
         return api.post("/applications", formData, {
             headers: {
@@ -191,22 +196,6 @@ export const applicationsAPI = {
         })
     },
     delete: (id) => api.delete(`/applications/${id}`),
-    updateDocument(applicationId, payload) {
-        // If payload is FormData (for file uploads)
-        if (payload instanceof FormData) {
-            // Add _method field for Laravel method spoofing
-            payload.append('_method', 'PATCH');
-
-            return api.post(`/update-application-document/${applicationId}`, payload, {
-                headers: {"Content-Type": "multipart/form-data"}
-            });
-        }
-
-        // Otherwise send JSON (for delete operations)
-        return api.patch(`/update-application-document/${applicationId}`, payload, {
-            headers: {"Content-Type": "application/json"}
-        });
-    },
 
     // Counselor endpoints
     getCounselorApplications: (page, perPage, search = '', start_date = '', end_date = '') => api.get('/admin/applications', {
@@ -238,6 +227,38 @@ export const studentsAPI = {
     getCounselorStudentById: (id) => api.get(`/admin/students/${id}`),
     updateCounselorStudent: (id, studentData) => api.put(`/admin/students/${id}`, studentData),
     searchCounselorStudents: (query) => api.get(`/admin/students/search?q=${query}`),
+}
+
+export const documentsAPI = {
+    requirements: () => api.get("/document-requirements"),
+    list: (applicationId) => api.get(`/applications/${applicationId}/documents`),
+    upload: (applicationId, documents) => {
+        const formData = new FormData()
+        appendDocuments(formData, documents)
+        return api.post(`/applications/${applicationId}/documents`, formData, {headers: {"Content-Type": "multipart/form-data"}})
+    },
+    update: (documentId, data) => api.patch(`/documents/${documentId}`, data),
+    replace: (documentId, file) => {
+        const formData = new FormData()
+        formData.append("file", file)
+        return api.post(`/documents/${documentId}/replace`, formData, {headers: {"Content-Type": "multipart/form-data"}})
+    },
+    remove: (documentId) => api.delete(`/documents/${documentId}`),
+    // Files come back as Blobs: the API needs the auth header, which a plain <a href> or <iframe src> cannot send
+    file: (documentId, {download = false} = {}) => api.get(`/documents/${documentId}/file`, {
+        params: download ? {download: 1} : {},
+        responseType: "blob",
+    }),
+    downloadAll: (applicationId) => api.get(`/applications/${applicationId}/documents/download`, {responseType: "blob"}),
+}
+
+// Counselors: the document checklist (document types, study levels, what each level requires)
+export const checklistAPI = {
+    get: () => api.get("/admin/document-checklist"),
+    addType: (data) => api.post("/admin/document-types", data),
+    updateType: (id, data) => api.patch(`/admin/document-types/${id}`, data),
+    addLevel: (data) => api.post("/admin/study-levels", data),
+    updateLevel: (id, data) => api.patch(`/admin/study-levels/${id}`, data),
 }
 
 export const bdmOfficersAPI = {

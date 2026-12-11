@@ -13,6 +13,7 @@ const EditApplication = () => import("../pages/EditApplication.vue");
 const Unauthorized = () => import("../pages/Unauthorized.vue");
 const NotFound = () => import("../pages/NotFound.vue");
 const Agents = () => import("../pages/Agents.vue");
+const DocumentChecklist = () => import("../pages/DocumentChecklist.vue");
 
 const routes = [
     {path: "/", redirect: "/login"},
@@ -59,6 +60,12 @@ const routes = [
         path: "/agents",
         component: Agents,
         name: "agents",
+        meta: {requiresAuth: true, roles: ["counselor"]},
+    },
+    {
+        path: "/document-checklist",
+        component: DocumentChecklist,
+        name: "document-checklist",
         meta: {requiresAuth: true, roles: ["counselor"]},
     },
     {

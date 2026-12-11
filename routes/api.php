@@ -3,7 +3,9 @@
 use App\Http\Controllers\AdminAgentController;
 use App\Http\Controllers\AdminApplicationController;
 use App\Http\Controllers\AdminDashboardController;
+use App\Http\Controllers\AdminDocumentChecklistController;
 use App\Http\Controllers\AdminStudentController;
+use App\Http\Controllers\ApplicationDocumentController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\CountryController;
 use App\Http\Controllers\DashboardController;
@@ -38,6 +40,14 @@ Route::get('countries/{id}', [CountryController::class, 'show']);
 
 // Application status route
 Route::get('application-status', [ApplicationController::class, 'getApplicationStatus']);
+Route::get('document-requirements', [ApplicationDocumentController::class, 'requirements']);
+
+// Application documents: reading is open to agents (their own applications) and counselors (all)
+Route::group(['middleware' => ['auth:api']], function () {
+    Route::get('applications/{application}/documents', [ApplicationDocumentController::class, 'index'])->whereNumber('application');
+    Route::get('applications/{application}/documents/download', [ApplicationDocumentController::class, 'download'])->whereNumber('application');
+    Route::get('documents/{document}/file', [ApplicationDocumentController::class, 'file'])->whereNumber('document');
+});
 
 // BDM Officer routes
 Route::get('bdm-officers', [BdmOfficerController::class, 'index']);
@@ -52,7 +62,12 @@ Route::group(['middleware' => ['auth:api', CheckUserIsAgent::class]], function (
 
     // Application routes
     Route::apiResource('applications', ApplicationController::class);
-    Route::patch('update-application-document/{id}', [ApplicationController::class, 'updateApplicationDocument']);
+
+    // Application documents: only the owning agent can change them
+    Route::post('applications/{application}/documents', [ApplicationDocumentController::class, 'store'])->whereNumber('application');
+    Route::patch('documents/{document}', [ApplicationDocumentController::class, 'update'])->whereNumber('document');
+    Route::post('documents/{document}/replace', [ApplicationDocumentController::class, 'replace'])->whereNumber('document');
+    Route::delete('documents/{document}', [ApplicationDocumentController::class, 'destroy'])->whereNumber('document');
 
     // Dashboard routes
     Route::prefix('dashboard')->group(function () {
@@ -90,6 +105,13 @@ Route::group(['middleware' => ['auth:api', CheckUserIsCounselor::class], 'prefix
         Route::get('/', [AdminStudentController::class, 'index']);
         Route::get('/{id}', [AdminStudentController::class, 'show']);
     });
+
+    // Document checklist: document types, study levels and what each level requires
+    Route::get('document-checklist', [AdminDocumentChecklistController::class, 'index']);
+    Route::post('document-types', [AdminDocumentChecklistController::class, 'storeType']);
+    Route::patch('document-types/{id}', [AdminDocumentChecklistController::class, 'updateType'])->whereNumber('id');
+    Route::post('study-levels', [AdminDocumentChecklistController::class, 'storeLevel']);
+    Route::patch('study-levels/{id}', [AdminDocumentChecklistController::class, 'updateLevel'])->whereNumber('id');
 
     Route::prefix('agents')->group(function () {
         Route::get('/', [AdminAgentController::class, 'index']);
