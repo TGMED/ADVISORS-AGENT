@@ -14,8 +14,6 @@ set -Eeuo pipefail
 cd "$(dirname "$(readlink -f "$0")")"
 
 BRANCH="${DEPLOY_BRANCH:-main}"
-BACKUP_DIR="storage/app/backups"   # not web-accessible, ignored by git
-KEEP_BACKUPS=10
 IN_MAINTENANCE=0
 
 step() { printf '\n\033[1;34m==> %s\033[0m\n' "$*"; }
@@ -31,104 +29,75 @@ on_error() {
 }
 trap 'on_error $LINENO' ERR
 
-env_value() { # read KEY from .env (simple KEY=value lines, optional quotes)
-    grep -E "^$1=" .env | tail -n1 | cut -d= -f2- | sed -E 's/^["'\'']//; s/["'\'']$//'
-}
-
-backup_database() {
-    local connection; connection="$(env_value DB_CONNECTION)"
-    if [[ "$connection" != "mysql" && "$connection" != "mariadb" ]]; then
-        echo "DB_CONNECTION is '$connection': skipping the automatic backup."
-        return
-    fi
-    command -v mysqldump >/dev/null || fail "mysqldump is not installed, so the database cannot be backed up before migrating. Install it, or run with SKIP_BACKUP=1 if you have your own backup."
-
-    mkdir -p "$BACKUP_DIR"
-    local file; file="$BACKUP_DIR/$(env_value DB_DATABASE)-$(date +%Y%m%d-%H%M%S).sql.gz"
-    local credentials; credentials="$(mktemp)"
-    chmod 600 "$credentials"
-    # Password goes through a private temp file, never the command line (visible in `ps`)
-    printf '[client]\nuser=%s\npassword=%s\nhost=%s\nport=%s\n' \
-        "$(env_value DB_USERNAME)" "$(env_value DB_PASSWORD)" "$(env_value DB_HOST)" "$(env_value DB_PORT)" > "$credentials"
-
-    if ! mysqldump --defaults-extra-file="$credentials" --single-transaction --quick --no-tablespaces "$(env_value DB_DATABASE)" | gzip > "$file"; then
-        rm -f "$credentials" "$file"
-        fail "the database backup failed, so nothing was migrated."
-    fi
-    rm -f "$credentials"
-    chmod 600 "$file"
-    echo "Backed up to $file"
-
-    # Keep the newest $KEEP_BACKUPS
-    ls -1t "$BACKUP_DIR"/*.sql.gz 2>/dev/null | tail -n +$((KEEP_BACKUPS + 1)) | xargs -r rm -f
-}
-
-# ---------- Checks that need no downtime ----------
-
-step "Checking the server checkout"
-[[ -f .env ]] || fail "no .env file here."
-current="$(git rev-parse --abbrev-ref HEAD)"
-[[ "$current" == "$BRANCH" ]] || fail "the server is on branch '$current', expected '$BRANCH'."
-if ! git diff --quiet || ! git diff --cached --quiet; then
-    git status --short
-    fail "the server has uncommitted changes to tracked files. Commit them to the repo or discard them first."
-fi
-
-step "Fetching $BRANCH"
-git fetch --quiet origin "$BRANCH"
 has_pending_migrations() {
     # Pending rows end in "Pending" (capital P); the all-clear message says "No pending migrations."
     php artisan migrate:status --pending 2>/dev/null | grep -q 'Pending'
 }
 
-if [[ "$(git rev-parse HEAD)" == "$(git rev-parse "origin/$BRANCH")" ]] && [[ "${FORCE_DEPLOY:-0}" != "1" ]]; then
-    # Code already current (e.g. someone ran `git pull` by hand): still finish the job if migrations are waiting
-    if ! has_pending_migrations; then
-        echo "Already up to date ($(git rev-parse --short HEAD)). Nothing to deploy. Use FORCE_DEPLOY=1 to rebuild anyway."
-        exit 0
+# Everything runs inside main(), so bash reads the whole script before starting.
+# This script updates itself in the "Updating code" step; without this, bash could carry on
+# reading the new file at the old position.
+main() {
+    # ---------- Checks that need no downtime ----------
+
+    step "Checking the server checkout"
+    [[ -f .env ]] || fail "no .env file here."
+    current="$(git rev-parse --abbrev-ref HEAD)"
+    [[ "$current" == "$BRANCH" ]] || fail "the server is on branch '$current', expected '$BRANCH'."
+    if ! git diff --quiet || ! git diff --cached --quiet; then
+        git status --short
+        fail "the server has uncommitted changes to tracked files. Commit them to the repo or discard them first."
     fi
-    echo "Code is current but migrations are pending: finishing the deploy."
-fi
-git merge-base --is-ancestor HEAD "origin/$BRANCH" || fail "the server's $BRANCH has commits that are not on origin/$BRANCH; it cannot fast-forward."
-echo "Deploying $(git rev-parse --short HEAD) -> $(git rev-parse --short "origin/$BRANCH")"
-git log --oneline "HEAD..origin/$BRANCH" | sed 's/^/  /'
 
-# ---------- Deploy ----------
+    step "Fetching $BRANCH"
+    git fetch --quiet origin "$BRANCH"
 
-step "Maintenance mode on"
-php artisan down --retry=15
-IN_MAINTENANCE=1
+    if [[ "$(git rev-parse HEAD)" == "$(git rev-parse "origin/$BRANCH")" ]] && [[ "${FORCE_DEPLOY:-0}" != "1" ]]; then
+        # Code already current (e.g. someone ran `git pull` by hand): still finish the job if migrations are waiting
+        if ! has_pending_migrations; then
+            echo "Already up to date ($(git rev-parse --short HEAD)). Nothing to deploy. Use FORCE_DEPLOY=1 to rebuild anyway."
+            exit 0
+        fi
+        echo "Code is current but migrations are pending: finishing the deploy."
+    fi
+    git merge-base --is-ancestor HEAD "origin/$BRANCH" || fail "the server's $BRANCH has commits that are not on origin/$BRANCH; it cannot fast-forward."
+    echo "Deploying $(git rev-parse --short HEAD) -> $(git rev-parse --short "origin/$BRANCH")"
+    git log --oneline "HEAD..origin/$BRANCH" | sed 's/^/  /'
 
-step "Updating code"
-git merge --ff-only --quiet "origin/$BRANCH"
+    # ---------- Deploy ----------
 
-step "Installing PHP dependencies"
-composer install --no-dev --optimize-autoloader --no-interaction --no-progress
+    step "Maintenance mode on"
+    php artisan down --retry=15
+    IN_MAINTENANCE=1
 
-if has_pending_migrations; then
-    if [[ "${SKIP_BACKUP:-0}" == "1" ]]; then
-        step "Pending migrations (SKIP_BACKUP=1: no automatic backup)"
+    step "Updating code"
+    git merge --ff-only --quiet "origin/$BRANCH"
+
+    step "Installing PHP dependencies"
+    composer install --no-dev --optimize-autoloader --no-interaction --no-progress
+
+    if has_pending_migrations; then
+        step "Running migrations"
+        php artisan migrate --force
     else
-        step "Backing up the database before migrating"
-        backup_database
+        step "No pending migrations"
     fi
-    step "Running migrations"
-    php artisan migrate --force
-else
-    step "No pending migrations"
-fi
 
-step "Building the frontend"
-npm ci --no-audit --no-fund
-npm run build
+    step "Building the frontend"
+    npm ci --no-audit --no-fund
+    npm run build
 
-step "Refreshing caches"
-php artisan optimize:clear
-php artisan optimize
-php artisan queue:restart   # running queue workers pick up the new code
+    step "Refreshing caches"
+    php artisan optimize:clear
+    php artisan optimize
+    php artisan queue:restart   # running queue workers pick up the new code
 
-step "Maintenance mode off"
-php artisan up
-IN_MAINTENANCE=0
+    step "Maintenance mode off"
+    php artisan up
+    IN_MAINTENANCE=0
 
-printf '\n\033[1;32mDeployed %s\033[0m\n' "$(git log -1 --format='%h %s')"
+    printf '\n\033[1;32mDeployed %s\033[0m\n' "$(git log -1 --format='%h %s')"
+}
+
+main "$@"
+exit

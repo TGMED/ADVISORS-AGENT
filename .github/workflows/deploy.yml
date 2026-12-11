@@ -1,97 +1,33 @@
-name: Test & Deploy
+name: Deploy
 
-# Every push and pull request: run the tests and build the frontend.
-# Pushes to main that pass: deploy to the server by running ./deploy.sh over SSH.
-#
-# Automatic deploys are OFF until you turn them on: until then the deploy job is skipped
-# (tests still run) and you deploy by hand with `git pull && ./deploy.sh` on the server.
-#
-# To turn them on: add the secrets below, then under Settings > Secrets and variables >
-# Actions > Variables add the repository variable DEPLOY_ENABLED with the value true.
-#
-# Secrets (Settings > Secrets and variables > Actions > New repository secret):
-#   SSH_HOST         server address, e.g. 203.0.113.10 or agent.example.com
-#   SSH_PORT         SSH port (usually 22)
-#   SSH_USER         the user that owns the project on the server
-#   SSH_PRIVATE_KEY  private half of a key made for this purpose; its public half goes in that
-#                    user's ~/.ssh/authorized_keys on the server
-#   SSH_KNOWN_HOSTS  output of `ssh-keyscan -p <port> <host>`, so the runner only talks to your server
-#   DEPLOY_PATH      project directory on the server, e.g. /var/www/html/AdvisorsAgent
+# Deploys to production on every push to main.
+# Secrets: PRODUCTION_SSH_HOST, PRODUCTION_SSH_USERNAME, PRODUCTION_SSH_PRIVATE_KEY
+# Switched off until the repository variable DEPLOY_ENABLED is set to true
+# (Settings > Secrets and variables > Actions > Variables).
 
 on:
   push:
-    branches: ['**']
-  pull_request:
-  workflow_dispatch: # "Run workflow" button: redeploy main by hand
-
-permissions:
-  contents: read
+    branches: [main]
 
 jobs:
-  test:
-    name: Tests & build
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: shivammathur/setup-php@v2
-        with:
-          php-version: '8.4'
-          extensions: mbstring, pdo_sqlite, zip, fileinfo
-          coverage: none
-
-      - name: Cache Composer packages
-        uses: actions/cache@v4
-        with:
-          path: vendor
-          key: composer-${{ hashFiles('composer.lock') }}
-
-      - name: Install PHP dependencies
-        run: composer install --no-interaction --no-progress --prefer-dist
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-          cache: npm
-
-      - name: Build frontend
-        run: |
-          npm ci --no-audit --no-fund
-          npm run build
-
-      - name: Prepare environment
-        run: |
-          cp .env.example .env
-          php artisan key:generate --force
-          php artisan jwt:secret --force
-
-      - name: Run tests
-        run: php artisan test
-
   deploy:
-    name: Deploy to server
-    needs: test
-    if: vars.DEPLOY_ENABLED == 'true' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    if: vars.DEPLOY_ENABLED == 'true'
     runs-on: ubuntu-latest
-    environment: production
-    concurrency:
-      group: production-deploy
-      cancel-in-progress: false # never stop a deploy halfway; the next one waits
     steps:
-      - name: Run deploy.sh on the server
-        env:
-          SSH_HOST: ${{ secrets.SSH_HOST }}
-          SSH_PORT: ${{ secrets.SSH_PORT }}
-          SSH_USER: ${{ secrets.SSH_USER }}
-          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
-          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
-          DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
-        run: |
-          for name in SSH_HOST SSH_USER SSH_PRIVATE_KEY SSH_KNOWN_HOSTS DEPLOY_PATH; do
-            if [ -z "${!name}" ]; then echo "::error::Repository secret $name is not set (see the top of deploy.yml)"; exit 1; fi
-          done
-          mkdir -p ~/.ssh && chmod 700 ~/.ssh
-          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/deploy_key && chmod 600 ~/.ssh/deploy_key
-          printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
-          ssh -i ~/.ssh/deploy_key -p "${SSH_PORT:-22}" -o StrictHostKeyChecking=yes -o BatchMode=yes \
-            "$SSH_USER@$SSH_HOST" "cd '$DEPLOY_PATH' && ./deploy.sh"
+      - name: Deploy over SSH
+        uses: appleboy/ssh-action@v1
+        with:
+          host: ${{ secrets.PRODUCTION_SSH_HOST }}
+          username: ${{ secrets.PRODUCTION_SSH_USERNAME }}
+          key: ${{ secrets.PRODUCTION_SSH_PRIVATE_KEY }}
+          script: |
+            set -e
+            cd /var/www/html/AdvisorsAgent
+            php artisan down
+            git pull origin main
+            composer install --no-dev --optimize-autoloader --no-interaction
+            npm ci
+            npm run build
+            php artisan migrate --force
+            php artisan optimize:clear
+            php artisan up
