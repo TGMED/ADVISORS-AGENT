@@ -24,6 +24,9 @@
         <env name="CACHE_STORE" value="array"/>
         <env name="DB_CONNECTION" value="sqlite"/>
         <env name="DB_DATABASE" value=":memory:"/>
+        <!-- Schools, countries and courses live in a second database; tests use an in-memory stand-in (see Tests\TestCase) -->
+        <env name="ADVISOR_DB_CONNECTION" value="sqlite"/>
+        <env name="ADVISOR_DB_DATABASE" value=":memory:"/>
         <env name="MAIL_MAILER" value="array"/>
         <env name="QUEUE_CONNECTION" value="sync"/>
         <env name="SESSION_DRIVER" value="array"/>
