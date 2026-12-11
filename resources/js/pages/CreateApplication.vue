@@ -156,6 +156,13 @@
                             </select>
                         </div>
                     </div>
+
+                    <div class="mt-8 pt-6 border-t border-border">
+                        <h3 class="text-base font-semibold mb-4">Immigration History</h3>
+                        <VisaRefusalField ref="visaField" id-prefix="application"
+                                          v-model:has-refusal="form.has_visa_refusal" v-model:details="form.visa_refusal_details"
+                                          :errors="visaErrors"/>
+                    </div>
                 </div>
 
                 <!-- Academic Preferences -->
@@ -254,8 +261,9 @@
                                 <div v-for="schoolId in form.schools_of_choice" :key="schoolId"
                                      class="px-3 py-1 bg-primary/10 border border-primary/30 rounded-full text-sm flex items-center gap-2">
                                     {{ getSchoolName(schoolId) }}
-                                    <button type="button" @click="removeSchool(schoolId)"
-                                            class="text-primary hover:text-primary/70">✕
+                                    <button type="button" @click="removeSchool(schoolId)" :aria-label="`Remove ${getSchoolName(schoolId)}`"
+                                            class="text-primary hover:text-primary/70 -mr-1 p-1 rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+                                        <svg class="size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path stroke-linecap="round" d="M6 18L18 6M6 6l12 12"/></svg>
                                     </button>
                                 </div>
                             </div>
@@ -303,14 +311,22 @@
                                 <div v-for="countryId in form.country_of_preference" :key="countryId"
                                      class="px-3 py-1 bg-primary/10 border border-primary/30 rounded-full text-sm flex items-center gap-2">
                                     {{ getCountryName(countryId) }}
-                                    <button type="button" @click="removeCountry(countryId)"
-                                            class="text-primary hover:text-primary/70">✕
+                                    <button type="button" @click="removeCountry(countryId)" :aria-label="`Remove ${getCountryName(countryId)}`"
+                                            class="text-primary hover:text-primary/70 -mr-1 p-1 rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+                                        <svg class="size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path stroke-linecap="round" d="M6 18L18 6M6 6l12 12"/></svg>
                                     </button>
                                 </div>
                             </div>
                         </div>
                     </div>
                 </div>
+
+                <!-- Study level & documents -->
+                <DocumentRequirementsStep
+                    ref="documentsStep"
+                    v-model:study-level="form.study_level"
+                    v-model:documents="form.documents"
+                    class="animate-slide-up" style="animation-delay: 0.15s;"/>
 
                 <!-- Additional Information -->
                 <div class="glass-card rounded-xl p-4 sm:p-6 animate-slide-up" style="animation-delay: 0.2s;">
@@ -329,58 +345,6 @@
                             ></textarea>
                         </div>
 
-                        <!-- File Upload -->
-                        <div class="space-y-2">
-                            <!-- Add Document List Here -->
-                            <div class="mt-4 space-y-2">
-                                <p class="text-sm font-medium">Required Documents:</p>
-                                <ul class="list-inside space-y-1 text-sm text-muted-foreground">
-                                    <li>1. CV || 2. CAS || 3. WAEC || 4. Academic Transcript or Certificate
-                                        || 5. Personal Statement
-                                    </li>
-                                    <li></li>
-                                </ul>
-                            </div>
-
-                            <label class="text-sm font-medium">Application Documents</label>
-                            <div
-                                class="border-2 border-dashed border-border rounded-lg p-6 sm:p-8 text-center hover:border-primary transition-all duration-300 cursor-pointer mt-1"
-                                :class="{ 'bg-primary/5 border-primary': isDragOver }"
-                                @click="$refs.documentInput.click()"
-                                @drop.prevent="handleDrop"
-                                @dragover.prevent="isDragOver = true"
-                                @dragleave.prevent="isDragOver = false"
-                            >
-                                <svg class="w-12 h-12 mx-auto text-muted-foreground mb-4" fill="none"
-                                     stroke="currentColor" viewBox="0 0 24 24">
-                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                                          d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"/>
-                                </svg>
-                                <p class="text-sm text-muted-foreground mb-2">Click to upload or drag and drop</p>
-                                <p class="text-xs text-muted-foreground">PDF, DOC, DOCX, JPG, PNG (max. 10MB each)</p>
-                            </div>
-                            <ul v-if="fileErrors.length" class="mt-3 space-y-1 text-sm text-red-500">
-                                <li v-for="(message, idx) in fileErrors" :key="idx" class="break-words">{{ message }}</li>
-                            </ul>
-                            <div v-if="form.application_documents.length > 0" class="mt-4 space-y-2">
-                                <div v-for="(file, index) in form.application_documents" :key="index"
-                                     class="flex items-center justify-between gap-3 bg-muted/50 p-3 rounded border border-border">
-                                    <div class="flex flex-wrap items-center gap-2 min-w-0">
-                                        <svg class="w-4 h-4 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                                                  d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
-                                        </svg>
-                                        <span class="text-sm break-all">{{ file.name }}</span>
-                                        <span class="text-xs text-muted-foreground">({{ (file.size / 1024).toFixed(2) }} KB)</span>
-                                    </div>
-                                    <button type="button" @click="removeFile(index)"
-                                            class="text-destructive text-xs font-medium">Remove
-                                    </button>
-                                </div>
-                            </div>
-                            <input ref="documentInput" type="file" multiple accept=".pdf,.doc,.docx,.jpg,.jpeg,.png" class="hidden"
-                                   @change="handleFileUpload"/>
-                        </div>
                     </div>
                 </div>
 
@@ -392,7 +356,7 @@
                     </router-link>
                     <button
                         type="button"
-                        @click="showReviewModal = true"
+                        @click="openReview"
                         class="px-6 py-3 bg-primary text-primary-foreground rounded-lg font-medium hover:bg-primary/90 transition-all duration-200 hover:shadow-lg"
                     >
                         Review & Submit
@@ -455,6 +419,12 @@
                                     <p class="text-xs text-muted-foreground font-medium mb-1">Class of Degree</p>
                                     <p class="font-medium">{{ form.class_of_degree }}</p>
                                 </div>
+                                <div class="p-3 bg-muted/30 rounded-lg border border-border/50 sm:col-span-2"
+                                     :class="{'border-amber-500/40 bg-amber-500/10': form.has_visa_refusal}">
+                                    <p class="text-xs text-muted-foreground font-medium mb-1">Previous Visa Refusal</p>
+                                    <p class="font-medium">{{ form.has_visa_refusal ? 'Yes' : 'No' }}</p>
+                                    <p v-if="form.has_visa_refusal" class="mt-1 text-sm whitespace-pre-wrap break-words">{{ form.visa_refusal_details }}</p>
+                                </div>
                             </div>
                         </div>
 
@@ -466,6 +436,10 @@
                                 <div class="p-3 bg-muted/30 rounded-lg border border-border/50">
                                     <p class="text-xs text-muted-foreground font-medium mb-1">Desired Course</p>
                                     <p class="font-medium">{{ form.course_name }}</p>
+                                </div>
+                                <div class="p-3 bg-muted/30 rounded-lg border border-border/50">
+                                    <p class="text-xs text-muted-foreground font-medium mb-1">Study Level</p>
+                                    <p class="font-medium">{{ levelOf(form.study_level)?.label || 'Not chosen' }}</p>
                                 </div>
                                 <div class="p-3 bg-muted/30 rounded-lg border border-border/50">
                                     <p class="text-xs text-muted-foreground font-medium mb-1">Schools of Choice</p>
@@ -499,12 +473,12 @@
                         </div>
 
                         <!-- Documents -->
-                        <div v-if="form.application_documents.length > 0" class="space-y-4">
+                        <div v-if="form.documents.length > 0" class="space-y-4">
                             <h3 class="text-sm font-semibold text-primary uppercase tracking-wide">
                                 Attached Documents
                             </h3>
                             <div class="space-y-2">
-                                <div v-for="(file, index) in form.application_documents" :key="index"
+                                <div v-for="item in form.documents" :key="item.key"
                                      class="p-3 bg-muted/30 rounded-lg border border-border/50 flex items-center gap-2">
                                     <svg class="w-4 h-4 text-primary flex-shrink-0" fill="none" stroke="currentColor"
                                          viewBox="0 0 24 24">
@@ -512,9 +486,9 @@
                                               d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
                                     </svg>
                                     <div class="min-w-0">
-                                        <p class="font-medium text-sm break-all">{{ file.name }}</p>
-                                        <p class="text-xs text-muted-foreground">
-                                            {{ (file.size / 1024).toFixed(2) }} KB
+                                        <p class="font-medium text-sm break-all">{{ item.label || typeLabel(item.type) }}</p>
+                                        <p class="text-xs text-muted-foreground break-all">
+                                            {{ typeLabel(item.type) }} · {{ item.file.name }} · {{ formatBytes(item.file.size) }}
                                         </p>
                                     </div>
                                 </div>
@@ -579,23 +553,23 @@ import {ref, onMounted, computed, watch} from 'vue'
 import {useRouter} from 'vue-router'
 import {applicationsAPI, coursesAPI, countriesAPI, getApiErrorMessages, schoolsAPI} from '../services/api'
 import DatePickerField from '../components/DatePickerField.vue'
+import DocumentRequirementsStep from '../components/documents/DocumentRequirementsStep.vue'
+import VisaRefusalField from '../components/VisaRefusalField.vue'
+import {useDocumentRequirements} from '../composables/useDocumentRequirements'
+import {formatBytes} from '../utils/documents'
 
-const ALLOWED_EXTENSIONS = ['pdf', 'doc', 'docx', 'jpg', 'jpeg', 'png']
-const MAX_FILE_SIZE = 10 * 1024 * 1024
 
 export default {
     name: 'CreateApplication',
-    components: {DatePickerField},
+    components: {DatePickerField, DocumentRequirementsStep, VisaRefusalField},
     setup() {
         const router = useRouter()
 
         // Form state
         const loading = ref(false)
         const errors = ref([])
-        const fileErrors = ref([])
         const success = ref(false)
         const successMessage = ref('Application submitted successfully!')
-        const isDragOver = ref(false)
         const showReviewModal = ref(false)
 
         // Dropdown data
@@ -627,7 +601,10 @@ export default {
             schools_of_choice: [],
             country_of_preference: [],
             additional_notes: '',
-            application_documents: []
+            has_visa_refusal: null, // unanswered until the agent picks Yes or No
+            visa_refusal_details: '',
+            study_level: '',
+            documents: [] // [{key, file, type, label}]
         })
 
         // Debounce helper
@@ -748,29 +725,19 @@ export default {
         const getSchoolName = (id) => schools.value.find(s => s.id === id)?.name || ''
         const getCountryName = (id) => countries.value.find(c => c.id === id)?.name || ''
 
-        // File handling
-        const handleFileUpload = (e) => {
-            const files = Array.from(e.target.files)
-            fileErrors.value = []
-            files.forEach(file => {
-                const extension = file.name.split('.').pop().toLowerCase()
-                if (!ALLOWED_EXTENSIONS.includes(extension)) {
-                    fileErrors.value.push(`${file.name}: file type .${extension} is not allowed. Use ${ALLOWED_EXTENSIONS.join(', ')}.`)
-                } else if (file.size > MAX_FILE_SIZE) {
-                    fileErrors.value.push(`${file.name}: file is ${(file.size / 1024 / 1024).toFixed(1)}MB, the maximum is 10MB.`)
-                } else {
-                    form.value.application_documents.push(file)
-                }
-            })
-            e.target.value = ''
-        }
+        // Study level & documents (the step component owns the upload UI and its checks)
+        const documentsStep = ref(null)
+        const {typeLabel, levelOf} = useDocumentRequirements()
 
-        const handleDrop = (e) => {
-            isDragOver.value = false
-            handleFileUpload({target: {files: e.dataTransfer.files}})
-        }
+        const visaField = ref(null)
+        const visaErrors = ref({})
 
-        const removeFile = (idx) => form.value.application_documents.splice(idx, 1)
+        // Check the visa answer (top of the form) first, then the documents
+        const openReview = async () => {
+            visaErrors.value = await visaField.value.check()
+            if (Object.keys(visaErrors.value).length) return
+            if (await documentsStep.value?.validate()) showReviewModal.value = true
+        }
 
         // Submit
         const handleSubmit = async () => {
@@ -778,7 +745,13 @@ export default {
                 loading.value = true
                 errors.value = []
 
-                const response = await applicationsAPI.create(form.value)
+                // Sent as multipart, where true/false/null would arrive as text: use 1/0
+                const refused = form.value.has_visa_refusal
+                const response = await applicationsAPI.create({
+                    ...form.value,
+                    has_visa_refusal: refused === null ? '' : (refused ? 1 : 0),
+                    visa_refusal_details: refused ? form.value.visa_refusal_details : '',
+                })
                 successMessage.value = response.data?.message || 'Application submitted successfully!'
                 success.value = true
                 showReviewModal.value = false
@@ -788,7 +761,7 @@ export default {
                 console.error('Application submit failed:', err.response?.status, err.response?.data ?? err)
                 errors.value = getApiErrorMessages(err, {
                     fallback: 'Failed to submit application',
-                    fileNames: form.value.application_documents.map(file => file.name),
+                    fileNames: form.value.documents.map(item => item.file.name),
                 })
             } finally {
                 loading.value = false
@@ -803,7 +776,7 @@ export default {
 
         return {
             // Form
-            form, loading, errors, fileErrors, success, successMessage, isDragOver, showReviewModal, maxBirthDate,
+            form, loading, errors, success, successMessage, showReviewModal, maxBirthDate,
             // Dropdowns
             courses, schools, countries,
             courseSearch, schoolSearch, countrySearch,
@@ -814,7 +787,10 @@ export default {
             handleCountryFocus, handleCountryBlur, selectCourse,
             toggleSchool, removeSchool, toggleCountry, removeCountry,
             getCourseName, getSchoolName, getCountryName,
-            handleFileUpload, handleDrop, removeFile, handleSubmit
+            handleSubmit,
+            // Study level & documents
+            documentsStep, openReview, typeLabel, levelOf, formatBytes,
+            visaField, visaErrors
         }
     }
 }

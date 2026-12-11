@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\DocumentType;
 use App\Http\Requests\CreateStudentApplicationRequest;
 use App\Http\Requests\UpdateStudentApplicationRequest;
 use App\Http\Resources\ApplicationResource;
@@ -9,16 +10,22 @@ use App\Mail\CreateApplicationEmail;
 use App\Models\ApplicationStatus;
 use App\Models\StudentApplications;
 use App\Models\Students;
+use App\Services\ApplicationDocumentService;
 use Exception;
+use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
-use Storage;
 use Throwable;
 
 class ApplicationController extends Controller
 {
+    public function __construct(private readonly ApplicationDocumentService $documents)
+    {
+    }
+
     public function index(Request $request)
     {
         $agentId = auth()->id();
@@ -80,7 +87,10 @@ class ApplicationController extends Controller
                     'class_of_degree',
                 ]);
 
-                $student = Students::create($studentData);
+                $student = Students::create($studentData + $createStudentApplicationRequest->visaRefusal());
+            } elseif ((int)$student->agent_id === (int)auth()->id() || $student->has_visa_refusal === null) {
+                // Keep the answer current for the agent's own student; never overwrite another agent's record
+                $student->update($createStudentApplicationRequest->visaRefusal());
             }
 
             $checkStudentApplication = StudentApplications::where('student_id', $student->id)
@@ -90,21 +100,11 @@ class ApplicationController extends Controller
                 return $this->respondUnprocessed('A student can have only a maximum of 4 applications.');
             }
 
-            $application = StudentApplications::create($createStudentApplicationRequest->validated() + ['student_id' => $student->id]);
+            $application = StudentApplications::create(
+                Arr::except($createStudentApplicationRequest->validated(), ['documents', 'application_documents']) + ['student_id' => $student->id]
+            );
 
-            $filePaths = [];
-            if ($createStudentApplicationRequest->hasFile('application_documents')) {
-                foreach ($createStudentApplicationRequest->file('application_documents') as $file) {
-                    if ($file->isValid()) {
-                        $path = $file->store('uploads', 'public');
-                        $filePaths[] = $path;
-                    }
-                }
-
-                $application->update([
-                    'application_documents' => $filePaths
-                ]);
-            }
+            $this->storeUploadedDocuments($application, $createStudentApplicationRequest);
 
             $application->refresh();
 
@@ -123,21 +123,8 @@ class ApplicationController extends Controller
     {
         $agentId = auth()->id();
         $application = StudentApplications::where('agent_id', $agentId)->findOrFail($id);
-        $data = $updateStudentApplicationRequest->validated();
-
-        if ($updateStudentApplicationRequest->hasFile('application_documents')) {
-            $filePaths = [];
-
-            foreach ($updateStudentApplicationRequest->file('application_documents') as $file) {
-                if ($file->isValid()) {
-                    $path = $file->store('uploads', 'public');
-                    $filePaths[] = $path;
-                }
-            }
-
-            $existingDocuments = $application->application_documents ?? [];
-            $data['application_documents'] = array_merge($existingDocuments, $filePaths);
-        }
+        $data = Arr::except($updateStudentApplicationRequest->validated(), ['documents', 'application_documents']);
+        $this->storeUploadedDocuments($application, $updateStudentApplicationRequest);
 
         $application->update($data);
         return $this->respondSuccessWithData(message: 'Application updated successfully', data: new ApplicationResource($application));
@@ -158,56 +145,18 @@ class ApplicationController extends Controller
         return $this->respondSuccessWithData(message: 'Application statuses retrieved successfully', data: $applicationStatuses);
     }
 
-    public function updateApplicationDocument(int $id, Request $request)
+    /**
+     * Save files sent with the application form: typed ones as documents[i][file|type|label],
+     * and files from older clients as application_documents[i] (stored as type "other").
+     */
+    private function storeUploadedDocuments(StudentApplications $application, FormRequest $request): void
     {
-        $application = StudentApplications::find($id);
-
-        if (!$application) {
-            return $this->respondWithError(message: 'Application not found');
+        foreach ($request->validated('documents') ?? [] as $item) {
+            $this->documents->store($application, $item['file'], $item['type'], $item['label'] ?? null, auth()->id());
         }
 
-        if (!$request->update_type) {
-            return $this->respondWithError(message: 'Update type is required');
+        foreach ($request->file('application_documents') ?? [] as $file) {
+            $this->documents->store($application, $file, DocumentType::OTHER, null, auth()->id());
         }
-
-        if ($request->update_type === 'delete') {
-
-            if (!$request->document_name) {
-                return $this->respondWithError(message: 'Document name is required for deletion');
-            }
-
-            $documentToDelete = 'uploads/' . $request->document_name;
-            $documents = $application->application_documents ?? [];
-            $documents = array_values(array_filter($documents, fn($doc) => $doc !== $documentToDelete));
-
-            if (Storage::disk('public')->exists($documentToDelete)) {
-                Storage::disk('public')->delete($documentToDelete);
-            }
-
-            $application->application_documents = $documents;
-            $application->save();
-            return $this->respondSuccess(message: 'Document deleted successfully');
-        }
-
-        if ($request->update_type === 'update') {
-            $newPaths = [];
-            if ($request->hasFile('application_documents')) {
-                foreach ($request->file('application_documents') as $file) {
-                    if ($file->isValid()) {
-                        $newPaths[] = $file->store('uploads', 'public');
-                    }
-                }
-            }
-
-            $application->application_documents = array_merge(
-                $application->application_documents ?? [],
-                $newPaths
-            );
-
-            $application->save();
-            return $this->respondSuccess(message: 'Documents updated successfully');
-        }
-
-        return $this->respondWithError(message: 'Invalid update type');
     }
 }

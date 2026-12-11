@@ -121,6 +121,15 @@
                     </div>
                 </div>
 
+                <!-- Immigration history -->
+                <section class="glass-card rounded-xl p-4 sm:p-6" aria-labelledby="immigration_heading">
+                    <h2 id="immigration_heading" class="text-lg font-bold mb-1">Immigration History</h2>
+                    <p class="text-sm text-muted-foreground mb-6 max-w-[65ch]">Universities and visa officers ask about earlier refusals.</p>
+                    <VisaRefusalField ref="visaField" id-prefix="student"
+                                      v-model:has-refusal="form.has_visa_refusal" v-model:details="form.visa_refusal_details"
+                                      :errors="fieldErrors"/>
+                </section>
+
                 <!-- Submit Button -->
                 <div class="flex flex-col-reverse sm:flex-row gap-3 sm:gap-4 pt-6">
                     <router-link to="/students"
@@ -155,10 +164,11 @@ import {ref, computed} from 'vue'
 import {useRouter} from 'vue-router'
 import {studentsAPI} from '../services/api'
 import DatePickerField from '../components/DatePickerField.vue'
+import VisaRefusalField from '../components/VisaRefusalField.vue'
 
 export default {
     name: 'CreateStudent',
-    components: {DatePickerField},
+    components: {DatePickerField, VisaRefusalField},
     setup() {
         const router = useRouter()
 
@@ -176,7 +186,12 @@ export default {
             phone_number: '',
             birth_date: '',
             country: '',
+            has_visa_refusal: null, // unanswered until the agent picks Yes or No
+            visa_refusal_details: '',
         })
+
+        const fieldErrors = ref({})
+        const visaField = ref(null)
 
         const maxBirthDate = computed(() => {
             const date = new Date()
@@ -185,12 +200,20 @@ export default {
         })
 
         const handleSubmit = async () => {
+            const visaErrors = await visaField.value.check()
+            fieldErrors.value = visaErrors
+            if (Object.keys(visaErrors).length) return
+
             try {
                 loading.value = true
                 error.value = null
                 success.value = false
 
-                const response = await studentsAPI.create(form.value)
+                fieldErrors.value = {}
+                const response = await studentsAPI.create({
+                    ...form.value,
+                    visa_refusal_details: form.value.has_visa_refusal ? form.value.visa_refusal_details : null,
+                })
 
                 successMessage.value = response.data?.message || 'Student profile created successfully!'
                 success.value = true
@@ -201,6 +224,9 @@ export default {
             } catch (err) {
                 console.error('Error creating student:', err)
                 error.value = err.response?.data?.message || 'Failed to create student profile'
+                // Show each field's error next to it
+                const errors = err.response?.data?.errors || {}
+                fieldErrors.value = Object.fromEntries(Object.entries(errors).map(([field, messages]) => [field, messages[0]]))
                 setTimeout(() => error.value = null, 5000)
             } finally {
                 loading.value = false
@@ -209,6 +235,8 @@ export default {
 
         return {
             form,
+            fieldErrors,
+            visaField,
             error,
             loading,
             success,

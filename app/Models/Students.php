@@ -36,6 +36,12 @@ class Students extends Model
         'gender',
         'birth_date',
         'country',
+        'has_visa_refusal',
+        'visa_refusal_details',
+    ];
+
+    protected $casts = [
+        'has_visa_refusal' => 'boolean',
     ];
 
     /**

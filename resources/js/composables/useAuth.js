@@ -69,7 +69,12 @@ export function useAuth() {
             await router.push("/dashboard")
             return {success: true}
         } catch (err) {
-            const errorMessage = err.response?.data?.error || err.response?.data?.message || "Login failed. Please check your credentials."
+            const data = err.response?.data
+            // Login validation errors arrive as {error: {field: [messages]}}; flatten them to text
+            const validationErrors = data?.error && typeof data.error === "object"
+                ? Object.values(data.error).flat().join(" ")
+                : data?.error
+            const errorMessage = validationErrors || data?.message || "Login failed. Please check your credentials."
             error.value = errorMessage
             return {success: false, error: errorMessage}
         } finally {

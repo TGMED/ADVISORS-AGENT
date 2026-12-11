@@ -6,6 +6,7 @@ use Database\Factories\StudentApplicationsFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 class StudentApplications extends Model
@@ -36,7 +37,8 @@ class StudentApplications extends Model
         'country_of_preference',
         'application_documents',
         'status',
-        'course_name'
+        'course_name',
+        'study_level',
     ];
 
     protected $casts = [
@@ -67,6 +69,11 @@ class StudentApplications extends Model
     public function student(): BelongsTo
     {
         return $this->belongsTo(Students::class, 'student_id');
+    }
+
+    public function documents(): HasMany
+    {
+        return $this->hasMany(ApplicationDocument::class, 'student_application_id');
     }
 
     /**
